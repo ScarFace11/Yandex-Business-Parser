@@ -12,26 +12,50 @@ MAX_HISTORY_ENTRIES = 100  # keep last N searches
 
 _lock = threading.Lock()
 _cache: list[dict] | None = None
+# Отпечаток файла, из которого собран кэш. Поиск в exe-сборке идёт в
+# дочернем процессе: историю пишет он, а Flask-процесс держит свой кэш.
+# Без проверки отпечатка родитель навсегда запоминал пустой список,
+# загруженный при старте, и «История» оставалась пустой до перезапуска.
+_cache_sig: tuple | None = None
+
+
+def _file_sig() -> tuple:
+    """Путь, время изменения и размер файла истории.
+
+    Размер в отпечатке не лишний: атомарная замена на файловых системах с
+    грубым mtime всё равно меняет размер, а путь отделяет временные файлы
+    тестов друг от друга.
+    """
+    try:
+        st = os.stat(HISTORY_FILE)
+        return (HISTORY_FILE, st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (HISTORY_FILE, None, None)
 
 
 def _load() -> list[dict]:
-    """Load history from disk."""
-    global _cache
-    if _cache is not None:
+    """Load history from disk, refreshing the cache seen by other processes."""
+    global _cache, _cache_sig
+    sig = _file_sig()
+    if _cache is not None and sig == _cache_sig:
         return _cache
+    data: list[dict] = []
     if os.path.exists(HISTORY_FILE):
         try:
             with open(HISTORY_FILE, encoding="utf-8") as f:
-                _cache = json.load(f)
-                return _cache
+                loaded = json.load(f)
+            if isinstance(loaded, list):
+                data = loaded
         except Exception:
             pass
-    _cache = []
+    _cache = data
+    _cache_sig = sig
     return _cache
 
 
 def _save() -> None:
     """Save history to disk."""
+    global _cache_sig
     if _cache is None:
         return
     os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -39,6 +63,7 @@ def _save() -> None:
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(_cache, f, ensure_ascii=False, indent=2)
     os.replace(tmp, HISTORY_FILE)
+    _cache_sig = _file_sig()
 
 
 def add_entry(

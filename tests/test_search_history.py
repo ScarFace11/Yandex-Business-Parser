@@ -7,6 +7,7 @@ deletions and «clear» came back after a restart and the file grew without
 the MAX_HISTORY_ENTRIES trim ever applying.
 """
 import json
+import os
 
 import pytest
 
@@ -52,6 +53,29 @@ class TestPersistence:
         hist.clear_history()
         assert _read_file(hist) == []
         assert hist.get_history() == []
+
+    def test_picks_up_history_written_by_another_process(self, hist):
+        """exe: поиск пишет историю в дочернем процессе, Flask её читает.
+
+        Родитель загружал пустой файл при старте и держал кэш вечно, поэтому
+        после прогона вкладка «История» оставалась пустой до перезапуска.
+        """
+        hist.add_entry("run-1", ["кафе"], ["Ярославль"])
+        assert [e["run_id"] for e in hist.get_history()] == ["run-1"]
+
+        # Другой процесс дописал запись и атомарно заменил файл.
+        data = _read_file(hist)
+        data.insert(0, {
+            "run_id": "run-2", "timestamp": 1.0, "queries": ["бар"],
+            "cities": ["Уфа"], "social_mode": "all", "results_count": 3,
+            "files": [], "elapsed_sec": 2.0, "status": "completed",
+        })
+        tmp = hist.HISTORY_FILE + ".other"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, hist.HISTORY_FILE)
+
+        assert [e["run_id"] for e in hist.get_history()] == ["run-2", "run-1"]
 
 
 class TestTrim:
