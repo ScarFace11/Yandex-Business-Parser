@@ -390,7 +390,10 @@ def download_zip():
     for n in names:
         p = os.path.realpath(os.path.join(allowed, n))
         if p.startswith(allowed + os.sep) and os.path.isfile(p):
-            safe_names.append((p, os.path.basename(n)))
+            # В архиве сохраняем raw/ и processed/<формат>/ — иначе файлы
+            # разных форматов с одинаковым именем перезаписывали друг друга.
+            arcname = os.path.relpath(p, allowed).replace(os.sep, "/")
+            safe_names.append((p, arcname))
     if not safe_names:
         return jsonify({"error": "no valid files"}), 404
     buf = io.BytesIO()
@@ -670,16 +673,22 @@ def _scan_names(root: str) -> list[str]:
 
 def _run_files_index() -> dict:
     """Файлы прогонов по метке времени запуска; пересобирается при смене папок."""
-    raw_dir = os.path.join(_results_dir(), "raw")
-    dirs = (raw_dir,
-            os.path.join(_results_dir(), "processed", "excel"),
-            os.path.join(_results_dir(), "processed", "json"))
+    raw_dir = _raw_dir()
+    proc_root = _processed_dir()
+    # processed/ разложен по форматам (excel/, json/, csv/, html/): берём все
+    # подпапки, иначе «Скачать все» терял часть форматов одного прогона.
+    proc_dirs = [proc_root]
+    for name in _scan_names(proc_root):
+        sub = os.path.join(proc_root, name)
+        if os.path.isdir(sub):
+            proc_dirs.append(sub)
+    dirs = (raw_dir, *proc_dirs)
     key = tuple(_dir_key(d) for d in dirs)
     with _RUN_INDEX_LOCK:
         if _run_index["key"] == key:
             return dict(_run_index)
     by_stamp: dict[str, list[tuple[str, str]]] = {}
-    processed: dict[str, str] = {}
+    processed: dict[str, list[str]] = {}
     newest: dict[str, str] = {}
     for root in dirs:
         for name in _scan_names(root):
@@ -693,7 +702,7 @@ def _run_files_index() -> dict:
             full = os.path.join(root, name)
             if root != raw_dir:
                 # processed перезаписывается свежим прогоном — годится только для него.
-                processed[base] = full
+                processed.setdefault(base, []).append(full)
                 continue
             m = _STAMP_RE.search(name)
             if not m:
@@ -722,12 +731,16 @@ def _run_files_for(entry: dict, index: dict) -> list[str]:
         return []
     for base, full in index.get("by_stamp", {}).get(stamp, []):
         # Свежий прогон того же запроса и города лежит в processed — там уже
-        # отфильтрованные записи, ровно те, что показывает таблица.
-        if index.get("newest", {}).get(base) == stamp and base in index.get("processed", {}):
-            out.append(index["processed"][base])
+        # отфильтрованные записи, ровно те, что показывает таблица. Форматов
+        # может быть несколько (json + excel + csv) — отдаём все.
+        latest = (index.get("newest", {}).get(base) == stamp
+                  and index.get("processed", {}).get(base))
+        if latest:
+            out.extend(index["processed"][base])
         else:
             out.append(full)
-    return out
+    # Один файл мог попасть в выборку дважды (raw и processed одного base).
+    return list(dict.fromkeys(out))
 
 
 # Кэш «просмотрено по файлу»: список файлов открывают часто, а разбор xlsx —
@@ -773,16 +786,41 @@ def _review_progress(files: list[str], reviewed: dict) -> tuple[int, int]:
     return viewed, len(keys) + unkeyed
 
 
+def _history_files_rel(files: list[str]) -> list[str]:
+    """Реальные файлы прогона — путями от папки результатов, через «/». """
+    out: list[str] = []
+    for full in files:
+        try:
+            rel = _rel_output(full)
+        except (OSError, ValueError):
+            continue
+        if not rel or rel == ".." or rel.startswith(("../", "/")):
+            continue
+        if os.path.basename(rel).startswith("_"):
+            continue
+        out.append(rel.replace(os.sep, "/"))
+    return list(dict.fromkeys(out))
+
+
 def _attach_review_progress(entries: list[dict]) -> list[dict]:
-    """Копии записей истории с полями `viewed`/`viewed_total` (кэш истории не мутируем)."""
+    """Копии записей истории: реальные файлы прогона + `viewed`/`viewed_total`.
+
+    Кэш истории не мутируем: запись на диске по-прежнему хранит то, что
+    записал прогон, а карточка получает найденные файлы из raw/processed.
+    """
     out = [dict(e) for e in entries]
     try:
         reviewed = _load_reviewed()
         index = _run_files_index()
     except Exception:
         return out
-    for entry in out[:HISTORY_PROGRESS_ENTRIES]:
+    resolved: list[list[str]] = []
+    for entry in out:
         files = _run_files_for(entry, index)
+        resolved.append(files)
+        entry["files"] = _history_files_rel(files)
+    for entry, files in zip(out[:HISTORY_PROGRESS_ENTRIES],
+                            resolved[:HISTORY_PROGRESS_ENTRIES]):
         if not files:
             continue
         try:

@@ -691,22 +691,37 @@ def _run_was_interrupted() -> bool:
 
 
 def _collect_run_files(started_at: float) -> list[str]:
-    """Collect output files created after started_at."""
+    """Файлы города, созданные после started_at, относительно RESULTS_DIR.
+
+    Результаты пишутся не в корень: raw/ и processed/<формат>/ — поэтому
+    раньше история видела только корневые файлы и показывала «нет файлов».
+    Относительные пути (через «/») нужны и write_frontend_json, и карточке
+    истории: она строит по ним ссылки на скачивание.
+    """
     result_files: list[str] = []
-    _results = str(getattr(state, "RESULTS_DIR", None) or state.OUTPUT_DIR)
-    if os.path.isdir(_results):
-        for fname in sorted(os.listdir(_results)):
-            fpath = os.path.join(_results, fname)
-            if (
-                os.path.isfile(fpath)
-                and os.path.getmtime(fpath) >= started_at
-                and not fname.startswith("_")
-                and not fname.startswith(".")
-                and not fname.startswith("~$")
-                and not fname.endswith(".checkpoint.json")
-                and not fname.endswith(".jsonl")
-            ):
-                result_files.append(fname)
+    results = str(getattr(state, "RESULTS_DIR", None) or state.OUTPUT_DIR)
+    roots = []
+    for root in (getattr(state, "RAW_DIR", ""), getattr(state, "PROCESSED_DIR", "")):
+        root = str(root or "")
+        if root and os.path.isdir(root) and root not in roots:
+            roots.append(root)
+    for root in roots:
+        for dirpath, dirs, names in os.walk(root):
+            dirs.sort()
+            for fname in sorted(names):
+                if fname.startswith(("_", ".", "~$")):
+                    continue
+                if not fname.lower().endswith((".json", ".xlsx", ".csv", ".html")):
+                    continue
+                fpath = os.path.join(dirpath, fname)
+                try:
+                    if not os.path.isfile(fpath) or os.path.getmtime(fpath) < started_at:
+                        continue
+                    rel = os.path.relpath(fpath, results).replace(os.sep, "/")
+                except (OSError, ValueError):
+                    continue
+                if rel not in result_files:
+                    result_files.append(rel)
     return result_files
 
 
@@ -935,9 +950,12 @@ def run_web(params: dict, log_fn, stop_event=None, skip_event=None, pause_event=
                 if total_cities > 1:
                     _combined_log("progress", f"city_done|{city_idx + 1}|{total_cities}|{city}|done|{records_found}")
 
-            # Collect files from this city run
+            # Collect files from this city run. Повтор не добавляем: один и
+            # тот же файл может попасть в выборку соседнего города по mtime.
             city_files = _collect_run_files(started_at)
-            all_files.extend(city_files)
+            for _rel in city_files:
+                if _rel not in all_files:
+                    all_files.append(_rel)
             _syslog(f"Город {city}: файлы={city_files}, records={records_found}")
 
             # Refresh the merged frontend JSON after EVERY city, not just at the end — so the results table / stats stay populated even if the app is killed or the run is stopped before all cities.

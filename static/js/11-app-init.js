@@ -1076,6 +1076,12 @@ function toggleHistoryCard(btn) {
 }
 
 // Download every file of a run as one ZIP archive
+// Пути из истории ведут в raw/ или processed/<формат>/: кодируем каждый
+// сегмент отдельно, чтобы «/» не превращался в %2F и ссылка открывалась.
+function downloadFileHref(path) {
+  return '/download/' + String(path).split('/').map(encodeURIComponent).join('/');
+}
+
 function downloadRunZip(files) {
   if (!files || !files.length) { showToast('Нет файлов для скачивания', 'error'); return; }
   const a = document.createElement('a');
@@ -1097,7 +1103,7 @@ function renderHistoryEntry(entry) {
   const elapsedMin = Math.round(entry.elapsed_sec / 60);
   const elapsedSec = Math.round(entry.elapsed_sec % 60);
   const timeStr = elapsedMin > 0 ? `${elapsedMin}м ${elapsedSec}с` : `${elapsedSec}с`;
-  const userFiles = (entry.files || []).filter(f => !f.startsWith('_'));
+  const userFiles = (entry.files || []).filter(f => !String(f).split('/').pop().startsWith('_'));
 
   return `
     <div class="hist-card" data-run="${escapeHtml(entry.run_id || '')}">
@@ -1127,7 +1133,7 @@ function renderHistoryEntry(entry) {
               ? `<a class="hist-dl-all" href="#" data-run-files="${escapeHtml(userFiles.join('|'))}" onclick="event.preventDefault();downloadRunZip(this.dataset.runFiles.split('|'))">⬇ Скачать все разом</a>`
               : `<span class="hist-dl-lbl" style="text-transform:none;letter-spacing:0">нет файлов</span>`}
             ${userFiles.map(f =>
-              `<a class="hist-dl" href="/download/${encodeURIComponent(f)}" download>${fileIcon(f)} ${escapeHtml(f.split('_').pop())}</a>`
+              `<a class="hist-dl" href="${downloadFileHref(f)}" download title="${escapeHtml(f)}">${fileIcon(f)} ${escapeHtml(String(f).split('/').pop())}</a>`
             ).join('')}
           </div>
           <div class="hist-dl-row">

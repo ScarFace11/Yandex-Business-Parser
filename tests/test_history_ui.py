@@ -48,6 +48,17 @@ def test_one_view_switch_drives_both_history_tabs():
     assert ".history-list.hist-grid .file-card{flex-direction:column" in files_css
 
 
+def test_history_file_links_keep_raw_and_processed_folders():
+    """Путь `raw/…` или `processed/json/…` кодируется по сегментам: иначе
+    «/» превращается в %2F, и ссылка на файл не открывается."""
+    assert "function downloadFileHref" in HISTORY_JS
+    assert "split('/').map(encodeURIComponent).join('/')" in HISTORY_JS
+    assert 'href="${downloadFileHref(f)}"' in HISTORY_JS
+    # В подписи — имя файла, а полный путь остаётся в подсказке.
+    assert 'title="${escapeHtml(f)}"' in HISTORY_JS
+    assert "String(f).split('/').pop()" in HISTORY_JS
+
+
 def test_map_follows_the_dark_theme():
     """Тёмной карты у OSM нет: инвертируем только слой тайлов, маркеры и
     попапы остаются в цветах темы."""

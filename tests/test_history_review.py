@@ -4,8 +4,11 @@
 прогона ищутся по метке времени запуска в имени — raw_2026-11-01_16-30_…:
 у записей истории список файлов появился позже, у прошлых прогонов он пуст.
 """
+import io
 import json
+import zipfile
 from datetime import datetime
+from urllib.parse import quote
 
 import pytest
 from flask import Flask
@@ -132,3 +135,47 @@ def test_files_list_without_marks_reports_zero(client):
     _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS)
     item = client.get("/files/list").get_json()["raw"][0]
     assert item["viewed"] == 0
+
+
+def test_history_returns_real_processed_files_and_downloads_them(client):
+    """Карточка получает путь в processed/, а ссылки и ZIP реально работают."""
+    _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS)
+    _write_json(client.proc / "json" / "автомойка_ярославль_filtered.json", RECORDS)
+    _history(client)
+
+    entry = client.get("/history").get_json()["history"][0]
+    rel = "processed/json/автомойка_ярославль_filtered.json"
+    assert entry["files"] == [rel]
+
+    url = "/download/" + "/".join(quote(part) for part in rel.split("/"))
+    assert client.get(url).status_code == 200
+
+    zip_resp = client.get("/download-zip", query_string={"files": rel})
+    assert zip_resp.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(zip_resp.data)) as zf:
+        assert zf.namelist() == [rel]
+
+
+def test_history_returns_raw_files_for_an_older_run(client):
+    """Для прошлого прогона processed уже перезаписан — показываем raw."""
+    _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS)
+    _history(client)
+
+    entry = client.get("/history").get_json()["history"][0]
+    assert entry["files"] == [f"raw/raw_{STAMP}_автомойка_ярославль.json"]
+
+
+def test_history_shows_all_processed_formats_of_the_latest_run(client):
+    """«Скачать все» не должен терять excel/csv, если включено несколько форматов."""
+    _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS)
+    _write_json(client.proc / "json" / "автомойка_ярославль_filtered.json", RECORDS)
+    (client.proc / "csv").mkdir()
+    (client.proc / "csv" / "автомойка_ярославль_filtered.csv").write_text(
+        "name,address\nАвтомойка 1,ул. 1\n", encoding="utf-8")
+    _history(client)
+
+    entry = client.get("/history").get_json()["history"][0]
+    assert set(entry["files"]) == {
+        "processed/json/автомойка_ярославль_filtered.json",
+        "processed/csv/автомойка_ярославль_filtered.csv",
+    }

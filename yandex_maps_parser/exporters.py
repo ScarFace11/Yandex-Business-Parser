@@ -473,6 +473,9 @@ def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None
                     city_by_slug.setdefault(re.sub(r"[^\w]", "_", c).lower(), c)
 
         def _city_from_fname(name: str) -> str:
+            # Путь может быть относительным (raw/…, processed/…): город
+            # закодирован в имени файла, а не в папке.
+            name = os.path.basename(name)
             base = name[:-5] if name.endswith(".xlsx") else name
             # strip trailing timestamp "_YYYYMMDD_HHMMSS"
             base = re.sub(r"_\d{8}_\d{6}$", "", base)
