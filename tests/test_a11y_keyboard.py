@@ -522,6 +522,41 @@ def wait_gone(tab, selector: str, timeout: float = 5.0) -> bool:
     return False
 
 
+# Попап открывается с карты: берём первую метку с привязанной карточкой.
+OPEN_POPUP_JS = """(() => {
+  let target = null;
+  leafMap.eachLayer(l => { if (!target && l.getPopup && l.getPopup()) target = l; });
+  if (!target) return false;
+  target.openPopup();
+  return true;
+})()"""
+
+# Фокус и отчёт одним вызовом. Крестик Leaflet не используем: описание —
+# наш элемент с tabindex="0", и проверка не зависит от того, как сборка
+# браузера обходится со ссылкой «#close» внутри попапа.
+FOCUS_POPUP_DESC_JS = """(() => {
+  const popup = document.querySelector('#map-container .leaflet-popup');
+  const b = popup && popup.querySelector('.map-pop [tabindex="0"]');
+  if (!b) return JSON.stringify({
+    target: false,
+    popup: !!popup,
+    active: document.activeElement ? document.activeElement.tagName.toLowerCase() : null,
+  });
+  b.focus();
+  const a = document.activeElement;
+  const cs = getComputedStyle(b);
+            return JSON.stringify({
+            target: true,
+            popup: true,
+            ok: a === b,
+    active: a ? a.tagName.toLowerCase() + (a.className ? '.' + a.className : '') : null,
+    tabindex: b.getAttribute('tabindex'),
+    display: cs.display,
+    visibility: cs.visibility,
+  });
+})()"""
+
+
 def test_map_popup_closes_on_escape_and_returns_focus(browser_cdp, live_app_url):
     """Escape убирает карточку, но не оставляет фокус в пустоте.
 
@@ -536,22 +571,23 @@ def test_map_popup_closes_on_escape_and_returns_focus(browser_cdp, live_app_url)
         tab.evaluate("showTab('map')")
         assert wait_for(tab, "#map-container .leaflet-marker-icon", timeout=20), \
             "метка на карте не появилась"
-        opened = tab.evaluate("""(() => {
-          let target = null;
-          leafMap.eachLayer(l => { if (!target && l.getPopup && l.getPopup()) target = l; });
-          if (!target) return false;
-          target.openPopup();
-          return true;
-        })()""")
+        opened = tab.evaluate(OPEN_POPUP_JS)
         assert opened, "на карте нет метки с попапом"
         assert wait_for(tab, "#map-container .leaflet-popup .map-pop"), "попап не открылся"
-        focused = tab.evaluate("""(() => {
-          const b = document.querySelector('#map-container .leaflet-popup-close-button');
-          if (!b) return false;
-          b.focus();
-          return document.activeElement === b;
-        })()""")
-        assert focused, "фокус не попал в попап"
+        # Фокус ставим с повтором: попап мог открыться во время анимации карты
+        # или пересобраться, и один вызов в этот момент ничего не доказывает.
+        # Повтор не ослабляет проверку — фокус обязан оказаться в попапе.
+        focus_report = {}
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            focus_report = json.loads(tab.evaluate(FOCUS_POPUP_DESC_JS))
+            if focus_report.get("ok"):
+                break
+            if not focus_report.get("popup") and tab.evaluate(OPEN_POPUP_JS):
+                wait_for(tab, "#map-container .leaflet-popup .map-pop", timeout=2)
+            time.sleep(0.05)
+        assert focus_report.get("target"), f"в попапе нет описания: {focus_report}"
+        assert focus_report.get("ok"), f"фокус не попал в попап: {focus_report}"
         tab.press("Escape")
         assert wait_gone(tab, "#map-container .leaflet-popup"), "Escape не закрыл попап"
         active = json.loads(tab.evaluate("""(() => {

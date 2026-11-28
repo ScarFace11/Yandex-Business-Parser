@@ -251,7 +251,7 @@ def test_toast_has_background_and_close_button(browser_cdp, live_app_url):
         rows = []
         for scheme in ('light', 'dark'):
             tab.evaluate("document.documentElement.dataset.theme = '%s'" % scheme)
-            rows += json.loads(tab.evaluate("""(() => {
+            rows += json.loads(tab.evaluate(r"""(() => {
           document.querySelectorAll('#toast-container .toast').forEach(t => t.remove());
           const out = [];
           const theme = document.documentElement.dataset.theme;
