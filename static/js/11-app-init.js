@@ -977,10 +977,13 @@ function _historyView() {
   catch (e) { return 'rows'; }
 }
 
-function loadHistory() {
+function loadHistory(opts) {
+  const silent = !!(opts && opts.silent);
   const el = document.getElementById('history-list');
   if (!el) return;
-  el.innerHTML = '<div class="no-data">Загрузка...</div>';
+  // Тихий повтор после прогона не должен мигать «Загрузкой…» на уже
+  // открытой истории.
+  if (!silent) el.innerHTML = '<div class="no-data">Загрузка...</div>';
 
   fetch('/history')
     .then(r => r.json())
@@ -990,8 +993,19 @@ function loadHistory() {
       renderHistory();
     })
     .catch(err => {
-      el.innerHTML = `<div class="no-data">Ошибка загрузки: ${err.message}</div>`;
+      if (!silent) el.innerHTML = `<div class="no-data">Ошибка загрузки: ${err.message}</div>`;
     });
+}
+
+// Завершённый прогон уже записан в историю: перечитываем список сразу, даже
+// если вкладка открыта. Файлы обновляем только когда открыт их вид — иначе
+// это был бы лишний запрос ради скрытого списка.
+function refreshHistoryAfterRun() {
+  loadHistory({silent: true});
+  if (typeof _historySubTab !== 'undefined' && _historySubTab === 'files'
+      && typeof loadFilesPanel === 'function') {
+    loadFilesPanel(true);
+  }
 }
 
 function renderHistory() {

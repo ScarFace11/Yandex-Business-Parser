@@ -141,6 +141,8 @@ function scheduleLiveRender() {
 }
 
 function onRunDone(msg) {
+  // История пишется до done: обновляем её сразу, даже если вкладка открыта.
+  if (typeof refreshHistoryAfterRun === 'function') refreshHistoryAfterRun();
   const stopped = msg.stopped;
   const skippedCities = msg.skipped_cities || [];
   _lastSkippedCities = skippedCities;
@@ -186,7 +188,11 @@ function onRunDone(msg) {
     renderTable(allResults);
     if (allResults.length) {
       renderStats(allResults, elapsed, skippedCities);
-      showTab('table');
+      // Не уводим с открытой истории: новый запуск уже появился в ней, а
+      // «Результаты» пользователь откроет сам, когда захочет.
+      const histTab = document.getElementById('t-history');
+      const historyOpen = !!(histTab && histTab.classList.contains('active'));
+      if (!historyOpen) showTab('table');
     } else {
       // Completed with nothing found — replace the "waiting…" placeholder.
       // «Уже парсились ранее» must be told apart from «ничего не подошло»:
