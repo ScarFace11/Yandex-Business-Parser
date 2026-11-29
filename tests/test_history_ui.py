@@ -16,9 +16,33 @@ def test_history_searches_by_category():
     assert 'id="hist-search"' in TEMPLATE
     assert 'oninput="onHistorySearchInput()"' in TEMPLATE
     assert "function onHistorySearchInput" in HISTORY_JS
-    assert "(h.queries || [])" in HISTORY_JS
+    assert "(entry.queries || [])" in HISTORY_JS
     # Пустой результат объясняет следующий шаг, а не просто «ничего нет».
     assert "очистите поле, чтобы увидеть все" in HISTORY_JS
+
+
+def test_history_filters_by_status_date_and_city():
+    """Три фильтра рядом с поиском: статус, город и конкретный день."""
+    assert 'id="hist-status"' in TEMPLATE
+    assert 'id="hist-city"' in TEMPLATE
+    assert 'id="hist-date"' in TEMPLATE
+    assert 'id="hist-reset"' in TEMPLATE
+    assert 'onchange="onHistoryFilterChange()"' in TEMPLATE
+    assert '<option value="completed">Завершён</option>' in TEMPLATE
+    assert '<option value="stopped">Остановлен</option>' in TEMPLATE
+    assert '<option value="paused">На паузе</option>' in TEMPLATE
+    assert "function onHistoryFilterChange" in HISTORY_JS
+    assert "function resetHistoryFilters" in HISTORY_JS
+    assert "function _historyMatches" in HISTORY_JS
+    assert "_historyStatus" in HISTORY_JS
+    assert "_historyCity" in HISTORY_JS
+    assert "_historyDate" in HISTORY_JS
+    # Пауза — не «unknown»: карточка и фильтр называют её одинаково.
+    assert "isPaused ? 'На паузе'" in HISTORY_JS
+    assert ".hist-chip.paused{" in STYLE
+    # Поля не разъезжаются с подписями при переносе строки.
+    assert ".hist-filter{" in STYLE
+    assert ".hist-select{" in STYLE
 
 
 def test_history_has_grid_mode_with_short_cards():

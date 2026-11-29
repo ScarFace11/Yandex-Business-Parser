@@ -971,6 +971,9 @@ function initTermsGate() {
 let _historyCache = [];
 let _historyStats = {};
 let _historySearch = '';
+let _historyStatus = '';
+let _historyCity = '';
+let _historyDate = '';
 
 function _historyView() {
   try { return localStorage.getItem('hist-view') === 'grid' ? 'grid' : 'rows'; }
@@ -1008,20 +1011,84 @@ function refreshHistoryAfterRun() {
   }
 }
 
+// Дата прогона — локальный день пользователя, а не UTC: иначе вечерний
+// запуск на востоке мог бы «переехать» на соседнюю дату.
+function _historyDayKey(ts) {
+  const seconds = Number(ts);
+  if (!Number.isFinite(seconds) || seconds <= 0) return '';
+  const d = new Date(seconds * 1000);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+// Один предикат на все фильтры: поиск по категории, статус, город и день.
+// Пустое значение любого из них означает «не ограничивать».
+function _historyMatches(entry) {
+  const q = _historySearch.trim().toLowerCase();
+  if (q && !(entry.queries || []).some(c => String(c).toLowerCase().includes(q))) return false;
+  if (_historyStatus && String(entry.status || '') !== _historyStatus) return false;
+  if (_historyCity && !(entry.cities || []).some(c => String(c) === _historyCity)) return false;
+  if (_historyDate && _historyDayKey(entry.timestamp) !== _historyDate) return false;
+  return true;
+}
+
+function _historyCities() {
+  const names = new Set();
+  for (const h of _historyCache) {
+    for (const c of (h.cities || [])) {
+      const name = String(c || '').trim();
+      if (name) names.add(name);
+    }
+  }
+  return [...names].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+// Список городов строится из загруженной истории. Выбранный город сохраняется
+// после обновления, пока он ещё встречается; исчез — возвращаем «Все города».
+function _syncHistoryCityOptions() {
+  const sel = document.getElementById('hist-city');
+  if (!sel) return;
+  const cities = _historyCities();
+  if (_historyCity && !cities.includes(_historyCity)) _historyCity = '';
+  sel.innerHTML = ['<option value="">Все города</option>']
+    .concat(cities.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`))
+    .join('');
+  sel.value = _historyCity;
+}
+
+function _historyFiltersActive() {
+  return !!(_historySearch.trim() || _historyStatus || _historyCity || _historyDate);
+}
+
+function _syncHistoryFilterUI() {
+  const reset = document.getElementById('hist-reset');
+  if (reset) reset.hidden = !_historyFiltersActive();
+}
+
+function _historyEmptyText() {
+  const q = _historySearch.trim();
+  if (q && !_historyStatus && !_historyCity && !_historyDate) {
+    return `По запросу «${escapeHtml(q)}» поисков нет — очистите поле, чтобы увидеть все.`;
+  }
+  if (q) {
+    return `По запросу «${escapeHtml(q)}» с выбранными фильтрами поисков нет — измените условия или сбросьте фильтры.`;
+  }
+  return 'По выбранным фильтрам поисков нет — измените статус, дату или город.';
+}
+
 function renderHistory() {
   const el = document.getElementById('history-list');
   if (!el) return;
   _applyHistoryView();
+  _syncHistoryCityOptions();
+  _syncHistoryFilterUI();
   if (!_historyCache.length) {
     el.innerHTML = '<div class="no-data">История пуста — запущенные поиски появятся здесь</div>';
     _setHistoryFound('');
     return;
   }
-  // Категория — это запрос поиска («автомойка», «стоматология»): ищем по нему.
-  const q = _historySearch.trim().toLowerCase();
-  const shown = q
-    ? _historyCache.filter(h => (h.queries || []).some(c => String(c).toLowerCase().includes(q)))
-    : _historyCache;
+  const shown = _historyCache.filter(_historyMatches);
   const stats = _historyStats;
   el.innerHTML = `
     <div class="hist-summary">
@@ -1029,9 +1096,9 @@ function renderHistory() {
     </div>
     ${shown.length
       ? shown.map(h => renderHistoryEntry(h)).join('')
-      : `<div class="no-data">По запросу «${escapeHtml(_historySearch.trim())}» поисков нет — очистите поле, чтобы увидеть все.</div>`}
+      : `<div class="no-data">${_historyEmptyText()}</div>`}
   `;
-  _setHistoryFound(q ? `${shown.length} из ${_historyCache.length}` : '');
+  _setHistoryFound(_historyFiltersActive() ? `${shown.length} из ${_historyCache.length}` : '');
 }
 
 function _setHistoryFound(text) {
@@ -1042,6 +1109,30 @@ function _setHistoryFound(text) {
 function onHistorySearchInput() {
   const input = document.getElementById('hist-search');
   _historySearch = input ? input.value : '';
+  renderHistory();
+}
+
+function onHistoryFilterChange() {
+  const value = id => {
+    const el = document.getElementById(id);
+    return el ? el.value : '';
+  };
+  _historyStatus = value('hist-status');
+  _historyCity = value('hist-city');
+  _historyDate = value('hist-date');
+  renderHistory();
+}
+
+function resetHistoryFilters() {
+  _historySearch = '';
+  _historyStatus = '';
+  _historyCity = '';
+  _historyDate = '';
+  [['hist-search', ''], ['hist-status', ''], ['hist-city', ''], ['hist-date', '']]
+    .forEach(([id, value]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = value;
+    });
   renderHistory();
 }
 
@@ -1111,9 +1202,10 @@ function renderHistoryEntry(entry) {
   const date = new Date(entry.timestamp * 1000);
   const dateStr = date.toLocaleDateString('ru-RU') + ' ' + date.toLocaleTimeString('ru-RU', {hour: '2-digit', minute: '2-digit'});
   const isDone = entry.status === 'completed';
-  const statusIcon = isDone ? '✔' : entry.status === 'stopped' ? '⏹' : '?';
-  const statusText = isDone ? 'Завершён' : entry.status === 'stopped' ? 'Остановлен' : (entry.status || '—');
-  const statusCls = isDone ? 'completed' : entry.status === 'stopped' ? 'stopped' : 'unknown';
+  const isPaused = entry.status === 'paused';
+  const statusIcon = isDone ? '✔' : entry.status === 'stopped' ? '⏹' : isPaused ? '⏸' : '?';
+  const statusText = isDone ? 'Завершён' : entry.status === 'stopped' ? 'Остановлен' : isPaused ? 'На паузе' : (entry.status || '—');
+  const statusCls = isDone ? 'completed' : entry.status === 'stopped' ? 'stopped' : isPaused ? 'paused' : 'unknown';
   const elapsedMin = Math.round(entry.elapsed_sec / 60);
   const elapsedSec = Math.round(entry.elapsed_sec % 60);
   const timeStr = elapsedMin > 0 ? `${elapsedMin}м ${elapsedSec}с` : `${elapsedSec}с`;

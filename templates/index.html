@@ -920,6 +920,26 @@
             <input type="search" id="hist-search" class="hist-search" autocomplete="off"
                    placeholder="Поиск по категориям…" aria-label="Поиск по категориям"
                    oninput="onHistorySearchInput()">
+            <label class="hist-filter" for="hist-status"><span>Статус</span>
+              <select id="hist-status" class="hist-select" onchange="onHistoryFilterChange()">
+                <option value="">Все статусы</option>
+                <option value="completed">Завершён</option>
+                <option value="stopped">Остановлен</option>
+                <option value="paused">На паузе</option>
+              </select>
+            </label>
+            <label class="hist-filter" for="hist-city"><span>Город</span>
+              <select id="hist-city" class="hist-select" onchange="onHistoryFilterChange()">
+                <option value="">Все города</option>
+              </select>
+            </label>
+            <label class="hist-filter" for="hist-date"><span>Дата</span>
+              <input type="date" id="hist-date" class="hist-select hist-date"
+                     title="Показать прогоны за выбранный день; пусто — все даты"
+                     onchange="onHistoryFilterChange()">
+            </label>
+            <button type="button" class="btn-sm hist-reset" id="hist-reset"
+                    onclick="resetHistoryFilters()" title="Сбросить поиск, статус, город и дату" hidden>Сбросить</button>
             <span class="hist-found" id="hist-found" aria-live="polite"></span>
           </div>
           <div id="seen-status" class="seen-status" style="display:none"></div>

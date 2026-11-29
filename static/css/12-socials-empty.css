@@ -111,6 +111,18 @@ select.field-invalid{border-color:var(--red) !important;box-shadow:0 0 0 3px rgb
 }
 .hist-search::placeholder{color:var(--muted)}
 .hist-search:focus-visible{outline:2px solid var(--c);outline-offset:1px;border-color:var(--c)}
+/* Фильтры идут одной строкой с поиском; на узком экране переносятся парами
+   «подпись + поле», а не разрывают подпись от своего значения. */
+.hist-filter{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:var(--muted);white-space:nowrap}
+.hist-select{
+  padding:7px 9px;border:1px solid var(--bdr);border-radius:9px;
+  background:var(--card);color:var(--txt);font:inherit;font-size:13px;
+  max-width:210px;
+}
+.hist-select:focus-visible{outline:2px solid var(--c);outline-offset:1px;border-color:var(--c)}
+.hist-date{min-width:136px}
+[data-theme="dark"] .hist-date{color-scheme:dark}
+.hist-reset{flex-shrink:0}
 .hist-found{font-size:12px;color:var(--muted);font-weight:700;font-variant-numeric:tabular-nums}
 /* Пара иконок вместо текстовой кнопки: видно, что даст нажатие, — строка
    или карточки. Активная половина «утоплена» в подложку. */
@@ -156,6 +168,7 @@ select.field-invalid{border-color:var(--red) !important;box-shadow:0 0 0 3px rgb
 .hist-status{width:30px;height:30px;border-radius:9px;flex-shrink:0;display:grid;place-items:center;font-size:14px}
 .hist-status.completed{background:var(--ok-bg);color:var(--ok-txt)}
 .hist-status.stopped{background:var(--err-bg);color:var(--red)}
+.hist-status.paused{background:var(--warn-bg);color:var(--warn-txt)}
 .hist-status.unknown{background:var(--track);color:var(--muted)}
 .hist-head{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .hist-title{font-size:13.5px;font-weight:800;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -166,6 +179,7 @@ select.field-invalid{border-color:var(--red) !important;box-shadow:0 0 0 3px rgb
 .hist-chip{font-size:12px;font-weight:800;padding:2px 8px;border-radius:20px;letter-spacing:.02em;flex-shrink:0}
 .hist-chip.completed{background:var(--ok-bg);color:var(--ok-txt)}
 .hist-chip.stopped{background:var(--err-bg);color:var(--err-txt)}
+.hist-chip.paused{background:var(--warn-bg);color:var(--warn-txt)}
 .hist-chip.unknown{background:var(--track);color:var(--muted)}
 .hist-chev{
   width:9px;height:9px;flex-shrink:0;
