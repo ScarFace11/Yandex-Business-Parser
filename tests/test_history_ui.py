@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = (ROOT / "templates/index.html").read_text(encoding="utf-8")
 HISTORY_JS = (ROOT / "static/js/11-app-init.js").read_text(encoding="utf-8")
+RESULTS_JS = (ROOT / "static/js/04-results-table.js").read_text(encoding="utf-8")
 STYLE = (ROOT / "static/css/12-socials-empty.css").read_text(encoding="utf-8")
 
 
@@ -81,6 +82,17 @@ def test_history_file_links_keep_raw_and_processed_folders():
     # В подписи — имя файла, а полный путь остаётся в подсказке.
     assert 'title="${escapeHtml(f)}"' in HISTORY_JS
     assert "String(f).split('/').pop()" in HISTORY_JS
+
+
+def test_finished_run_reads_processed_json_and_encodes_path_segments():
+    """После прогона сервер отдаёт и raw/, и processed/. Таблица должна
+    читать JSON с фильтрами, а путь — кодировать по сегментам, не в %2F."""
+    assert r"const processed = allFiles.filter(f => f.replace(/\\/g, '/').split('/').includes('processed'));" in RESULTS_JS
+    assert r"fetch('/results/' + String(f).split('/').map(encodeURIComponent).join('/'))" in RESULTS_JS
+    # Кнопки скачивания используют тот же безопасный способ кодирования.
+    assert "function fileDownloadHref" in RESULTS_JS
+    assert 'href="${fileDownloadHref(f)}"' in RESULTS_JS
+    assert "const processed = normalized.filter(f => f.split('/').includes('processed'));" in RESULTS_JS
 
 
 def test_map_follows_the_dark_theme():

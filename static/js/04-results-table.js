@@ -170,10 +170,16 @@ function onRunDone(msg) {
   const elapsed = _runElapsed();
 
   // Which files may carry full records (english keys): the internal merged
-  // frontend file plus any user-facing per-city JSON files.
-  const allFiles = msg.files || [];
-  const mergedFile = allFiles.find(f => f === '_results_for_frontend.json');
-  const cityFiles = allFiles.filter(f => f.endsWith('.json') && !f.startsWith('_'));
+  // frontend file plus any user-facing per-city JSON files. After the run both
+  // raw/ and processed/ are reported; the table must read the filtered JSON.
+  // Сначала ищем merged-файл среди всех путей — он лежит в корне output/.
+  const allFiles = (msg.files || []).map(String);
+  const mergedFile = allFiles.find(f => f.replace(/\\/g, '/').split('/').pop()
+    === '_results_for_frontend.json');
+  const processed = allFiles.filter(f => f.replace(/\\/g, '/').split('/').includes('processed'));
+  const readable = processed.length ? processed : allFiles;
+  const cityFiles = readable.filter(f =>
+    f.endsWith('.json') && !f.replace(/\\/g, '/').split('/').pop().startsWith('_'));
   const candidates = mergedFile ? [mergedFile] : cityFiles;
 
   const finalize = (data) => {
@@ -241,7 +247,8 @@ function onRunDone(msg) {
   }
 
   Promise.all(candidates.map(f =>
-    fetch('/results/' + encodeURIComponent(f))
+    // Не кодируем «/» в %2F: сервер разбирает путь по сегментам.
+    fetch('/results/' + String(f).split('/').map(encodeURIComponent).join('/'))
       .then(r => r.json())
       .catch(() => null)
   )).then(arrays => {
@@ -575,11 +582,24 @@ function fileIcon(n) {
   return FILE_TYPE_ICONS[ext] || FILE_TYPE_ICONS.dir;
 }
 
+// Путь файла в URL: кодируем каждый сегмент отдельно, иначе «/» становится
+// %2F и ссылка на raw/… или processed/… не открывается.
+function fileDownloadHref(path) {
+  return '/download/' + String(path).split('/').map(encodeURIComponent).join('/');
+}
+
 function showDownloads(files, formats) {
   const allowed = new Set(formats || []);
-  const filtered = files.filter(f => {
+  const normalized = (Array.isArray(files) ? files : []).map(f => String(f).replace(/\\/g, '/'));
+  // После завершения прогона в списке есть и raw/, и processed/. Скачивать
+  // нужно обработанные файлы (с учётом фильтров); raw — запасной вариант
+  // для остановленного прогона, когда этап 2 ещё не дошёл до файлов.
+  const processed = normalized.filter(f => f.split('/').includes('processed'));
+  const source = processed.length ? processed : normalized;
+  const filtered = source.filter(f => {
+    const name = f.split('/').pop();
     // Internal/temp files never shown in downloads
-    if (f.startsWith('_')) return false;
+    if (name.startsWith('_')) return false;
     if (f.endsWith('.xlsx')) return allowed.has('xlsx');
     if (f.endsWith('.csv')) return allowed.has('csv');
     if (f.endsWith('.json')) return allowed.has('json');
@@ -587,9 +607,10 @@ function showDownloads(files, formats) {
   });
   if (!filtered.length) return;
   const sec = document.getElementById('dl-section');
-  document.getElementById('dl-btns').innerHTML = filtered.map(f =>
-    `<a class="dl-btn" href="/download/${encodeURIComponent(f)}" download>${fileIcon(f)} ${f}</a>`
-  ).join('');
+  document.getElementById('dl-btns').innerHTML = filtered.map(f => {
+    const name = f.split('/').pop();
+    return `<a class="dl-btn" href="${fileDownloadHref(f)}" download title="${escapeHtml(f)}">${fileIcon(f)} ${escapeHtml(name)}</a>`;
+  }).join('');
   sec.style.display = '';
 }
 
