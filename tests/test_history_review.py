@@ -165,6 +165,20 @@ def test_history_returns_raw_files_for_an_older_run(client):
     assert entry["files"] == [f"raw/raw_{STAMP}_автомойка_ярославль.json"]
 
 
+def test_older_run_does_not_show_processed_files_of_a_newer_search(client):
+    """processed/ перезаписан новым прогоном — старая карточка отдаёт свой raw."""
+    old_stamp = "2026-10-01_10-00"
+    old_raw = f"raw/raw_{old_stamp}_автомойка_ярославль.json"
+    _write_json(client.raw / f"raw_{old_stamp}_автомойка_ярославль.json", RECORDS[:2])
+    _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS[2:])
+    _write_json(client.proc / "json" / "автомойка_ярославль_filtered.json", RECORDS[2:])
+    _history(client, ts=datetime(2026, 10, 1, 10, 0).timestamp(),
+             files=[old_raw, "processed/json/автомойка_ярославль_filtered.json"])
+
+    entry = client.get("/history").get_json()["history"][0]
+    assert entry["files"] == [old_raw]
+
+
 def test_history_shows_all_processed_formats_of_the_latest_run(client):
     """«Скачать все» не должен терять excel/csv, если включено несколько форматов."""
     _write_json(client.raw / f"raw_{STAMP}_автомойка_ярославль.json", RECORDS)

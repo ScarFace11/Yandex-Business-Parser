@@ -719,8 +719,25 @@ def _run_files_index() -> dict:
 def _run_files_for(entry: dict, index: dict) -> list[str]:
     """Файлы одного прогона: processed — для последнего, raw — для прошлых."""
     out: list[str] = []
-    for rel in (entry.get("files") or []):
-        full = _safe_output_file(str(rel)) if str(rel or "").strip() else None
+    rels = [str(rel) for rel in (entry.get("files") or []) if str(rel or "").strip()]
+    # processed/ перезаписывается каждым прогоном того же запроса и города.
+    # Сверяем его с raw-метками самого прогона, иначе старая карточка
+    # показывала бы свежие (уже отфильтрованные другим поиском) файлы.
+    raw_stamps = set()
+    for rel in rels:
+        parts = rel.replace("\\", "/").split("/")
+        if parts[0] == "processed":
+            continue
+        found = _STAMP_RE.search(os.path.basename(rel))
+        if found:
+            raw_stamps.add(found.group(0))
+    for rel in rels:
+        parts = rel.replace("\\", "/").split("/")
+        if parts[0] == "processed" and raw_stamps:
+            latest = index.get("newest", {}).get(_run_base(os.path.basename(rel)))
+            if latest and latest not in raw_stamps:
+                continue
+        full = _safe_output_file(rel)
         if full and os.path.isfile(full):
             out.append(full)
     if out:
