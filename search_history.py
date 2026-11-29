@@ -33,6 +33,40 @@ def _file_sig() -> tuple:
         return (HISTORY_FILE, None, None)
 
 
+def _as_list(value) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [str(item).strip() for item in value if str(item).strip()]
+
+
+def _as_number(value, default=0):
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _clean_entry(entry) -> dict | None:
+    """Привести запись к форме, на которую рассчитывает интерфейс.
+
+    История может быть от старой версии или отредактирована вручную: одна
+    запись без массивов городов/запросов раньше роняла весь список.
+    """
+    if not isinstance(entry, dict):
+        return None
+    out = dict(entry)
+    out["run_id"] = str(out.get("run_id") or "")
+    out["timestamp"] = _as_number(out.get("timestamp"))
+    out["queries"] = _as_list(out.get("queries"))
+    out["cities"] = _as_list(out.get("cities"))
+    out["social_mode"] = str(out.get("social_mode") or "")
+    out["results_count"] = int(_as_number(out.get("results_count")))
+    out["files"] = _as_list(out.get("files"))
+    out["elapsed_sec"] = round(_as_number(out.get("elapsed_sec")), 1)
+    out["status"] = str(out.get("status") or "")
+    return out
+
+
 def _load() -> list[dict]:
     """Load history from disk, refreshing the cache seen by other processes."""
     global _cache, _cache_sig
@@ -45,7 +79,8 @@ def _load() -> list[dict]:
             with open(HISTORY_FILE, encoding="utf-8") as f:
                 loaded = json.load(f)
             if isinstance(loaded, list):
-                data = loaded
+                data = [cleaned for item in loaded
+                        if (cleaned := _clean_entry(item)) is not None]
         except Exception:
             pass
     _cache = data

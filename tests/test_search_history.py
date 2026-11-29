@@ -54,6 +54,28 @@ class TestPersistence:
         assert _read_file(hist) == []
         assert hist.get_history() == []
 
+    def test_broken_entries_are_skipped_and_fields_normalized(self, hist):
+        """Одна битая или старая запись не должна ронять весь список."""
+        with open(hist.HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump([
+                "не запись",
+                None,
+                {"run_id": "old", "timestamp": "1.5", "queries": "кафе",
+                 "cities": None, "results_count": "7", "elapsed_sec": "2.4"},
+            ], f, ensure_ascii=False)
+        hist._cache = None
+
+        data = hist.get_history()
+
+        assert [e["run_id"] for e in data] == ["old"]
+        assert data[0]["queries"] == []
+        assert data[0]["cities"] == []
+        assert data[0]["files"] == []
+        assert data[0]["results_count"] == 7
+        assert data[0]["timestamp"] == 1.5
+        assert data[0]["elapsed_sec"] == 2.4
+        assert hist.get_stats()["total_results"] == 7
+
     def test_picks_up_history_written_by_another_process(self, hist):
         """exe: поиск пишет историю в дочернем процессе, Flask её читает.
 
