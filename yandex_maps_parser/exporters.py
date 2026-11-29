@@ -489,12 +489,18 @@ def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None
 
         def _city_from_fname(name: str) -> str:
             # Путь может быть относительным (raw/…, processed/…): город
-            # закодирован в имени файла, а не в папке.
-            name = os.path.basename(name)
-            base = name[:-5] if name.endswith(".xlsx") else name
-            # strip trailing timestamp "_YYYYMMDD_HHMMSS"
+            # закодирован в имени файла, а не в папке. raw-файлы содержат
+            # запрос и дату, processed — суффикс _filtered, поэтому ищем
+            # самый длинный известный город в конце основы имени.
+            name = os.path.basename(str(name))
+            base = re.sub(r"\.(?:xlsx|csv)$", "", name, flags=re.I)
+            base = re.sub(r"_filtered$", "", base, flags=re.I)
+            # strip trailing timestamp "_YYYYMMDD_HHMMSS" (и старый вариант)
             base = re.sub(r"_\d{8}_\d{6}$", "", base)
-            return city_by_slug.get(base, "") or city_by_slug.get(base.lower(), "")
+            for slug in sorted(city_by_slug, key=len, reverse=True):
+                if base.lower() == slug or base.lower().endswith("_" + slug):
+                    return city_by_slug[slug]
+            return ""
 
         xlsx_files = [f for f in files if str(f).endswith(".xlsx") and not str(f).startswith("~")]
         for name in xlsx_files:

@@ -44,5 +44,19 @@ def test_empty_filtered_result_replaces_stale_frontend_file(tmp_path):
     assert json.loads((tmp_path / name).read_text(encoding="utf-8")) == []
 
 
+def test_city_is_restored_from_a_processed_csv_name(tmp_path):
+    """У CSV-выгрузки в имени есть _filtered, а города в записях может не быть."""
+    path = tmp_path / "processed" / "csv" / "кафе_уфа_filtered.csv"
+    path.parent.mkdir(parents=True)
+    path.write_text("Название;Яндекс.Карты\nКофейня;https://yandex.ru/maps/org/1\n",
+                    encoding="utf-8")
+
+    name = write_frontend_json(["processed/csv/кафе_уфа_filtered.csv"],
+                               str(tmp_path), cities=["Уфа", "Москва"])
+
+    rows = json.loads((tmp_path / name).read_text(encoding="utf-8"))
+    assert rows[0]["city"] == "Уфа"
+
+
 def test_no_sources_still_returns_none(tmp_path):
     assert write_frontend_json([], str(tmp_path)) is None
