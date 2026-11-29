@@ -1,7 +1,7 @@
 ﻿; Установщик Windows для Яндекс Бизнес Парсера.
 ;
 ; Сборка (из корня репозитория, после pyinstaller parser.spec):
-;   iscc /DMyAppVersion=2.4 installer\windows.iss
+;   iscc /DMyAppVersion=2.4.1 installer\windows.iss
 ;
 ; Установка — per-user, без запроса администратора:
 ;   программа  → %LOCALAPPDATA%\Programs\YandexBusinessParser
@@ -12,7 +12,7 @@
 ; по-прежнему хранит данные рядом с exe. Если рядом с exe лежит .portable,
 ; даже установленная копия работает как portable (см. paths.data_dir).
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4"
+  #define MyAppVersion "2.4.1"
 #endif
 #define MyAppName "Яндекс Бизнес Парсер"
 #define MyAppShortName "YandexBusinessParser"
@@ -29,11 +29,11 @@ AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}/issues
 AppUpdatesURL={#MyAppURL}/releases
-; Для файлового ресурса Windows нужна полная числовая версия: «2.4»
+; Для файлового ресурса Windows нужна полная числовая версия: «2.4.1»
 ; компилятор отвергает, поэтому четыре числа (обновляются вместе с релизом).
-VersionInfoVersion=2.4.0.0
+VersionInfoVersion=2.4.1.0
 VersionInfoProductName={#MyAppName}
-VersionInfoProductVersion=2.4.0.0
+VersionInfoProductVersion=2.4.1.0
 DefaultDirName={localappdata}\Programs\{#MyAppShortName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
