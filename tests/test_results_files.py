@@ -822,6 +822,42 @@ class TestFilesAction:
         assert d["ok"] is True
         assert (client.dirs["arch"] / "2026-01-01" / "кафе_уфа_filtered.xlsx").is_file()
 
+    def test_batch_archive_keeps_the_previous_restore_mappings(self, client):
+        """Один пакетный перенос не должен затирать индекс прошлых архивов."""
+        js = client.dirs["proc"] / "json" / "кафе_уфа_filtered.json"
+        js.write_text(json.dumps(SAMPLE, ensure_ascii=False), encoding="utf-8")
+        first = client.post("/files/action", json={
+            "path": "processed/json/кафе_уфа_filtered.json", "action": "archive",
+        }).get_json()["moved_to"]
+        _make_raw(client, "raw_b.xlsx", SAMPLE)
+        _make_raw(client, "raw_c.xlsx", SAMPLE)
+        d = client.post("/files/action", json={
+            "paths": ["raw/raw_b.xlsx", "raw/raw_c.xlsx"], "action": "archive",
+        }).get_json()
+        assert d["ok"] and len(d["moved"]) == 2
+
+        restored = client.post("/files/action", json={
+            "path": first, "action": "restore",
+        }).get_json()
+        # Без сохранённого индекса JSON вернулся бы в processed/excel/.
+        assert restored["restored_to"] == "processed/json/кафе_уфа_filtered.json"
+        assert js.is_file()
+
+    def test_batch_restore_removes_old_index_entries(self, client):
+        _make_raw(client, "raw_a.xlsx", SAMPLE)
+        _make_raw(client, "raw_b.xlsx", SAMPLE)
+        archived = []
+        for name in ("raw_a.xlsx", "raw_b.xlsx"):
+            archived.append(client.post("/files/action", json={
+                "path": "raw/" + name, "action": "archive",
+            }).get_json()["moved_to"])
+        d = client.post("/files/action", json={
+            "paths": archived, "action": "restore",
+        }).get_json()
+        assert d["ok"] and d["moved"] == ["raw/raw_a.xlsx", "raw/raw_b.xlsx"]
+        index = json.loads((client.dirs["arch"] / "_index.json").read_text(encoding="utf-8"))
+        assert not any(path in index for path in archived)
+
 
 class TestRestoreFromArchive:
     def _archive(self, client, rel):

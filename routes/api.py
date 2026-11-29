@@ -2222,8 +2222,15 @@ def files_action():
         os.remove(full)
     except OSError as exc:
         return jsonify({"error": str(exc)}), 500
+    deleted_rel = _rel_output(full)
+    if top_dir == "_archive":
+        # Удалённый архивный файл больше некуда возвращать: убираем его путь,
+        # чтобы будущий файл с тем же именем не «восстановился» по чужой записи.
+        index = _load_archive_index()
+        if index.pop(deleted_rel, None) is not None:
+            _save_archive_index(index)
     _clear_file_caches()
-    return jsonify({"ok": True, "deleted": _rel_output(full)})
+    return jsonify({"ok": True, "deleted": deleted_rel})
 
 
 def _files_action_batch(rels: list, action: str, confirm: bool):
@@ -2231,7 +2238,10 @@ def _files_action_batch(rels: list, action: str, confirm: bool):
     moved: list[str] = []
     deleted: list[str] = []
     errors: list[dict] = []
-    index: dict = {}
+    # Batch archive must extend the existing restore index, not replace it:
+    # otherwise one bulk move loses the original folders of earlier archives.
+    index = _load_archive_index()
+    index_dirty = False
 
     for rel in rels:
         full = _safe_output_file(rel)
@@ -2251,19 +2261,22 @@ def _files_action_batch(rels: list, action: str, confirm: bool):
                 target = _unique_path(os.path.join(_archive_today(), os.path.basename(full)))
                 shutil.move(full, target)
                 index[_rel_output(target)] = original_rel
+                index_dirty = True
                 moved.append(_rel_output(target))
             elif action == "delete":
                 if not confirm:
                     return jsonify({"error": "confirmation required"}), 400
+                archived_rel = _rel_output(full) if top_dir == "_archive" else ""
                 os.remove(full)
+                if archived_rel:
+                    index.pop(archived_rel, None)
+                    index_dirty = True
                 deleted.append(_rel_output(full))
             else:  # restore
                 if top_dir != "_archive":
                     errors.append({"path": rel, "error": "файл не в архиве"})
                     continue
                 archived_rel = _rel_output(full)
-                if not index:
-                    index = _load_archive_index()
                 target_rel = index.get(archived_rel) or ""
                 if not target_rel:
                     base = os.path.basename(full)
@@ -2278,11 +2291,13 @@ def _files_action_batch(rels: list, action: str, confirm: bool):
                 dest = _unique_path(dest)
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.move(full, dest)
+                index.pop(archived_rel, None)
+                index_dirty = True
                 moved.append(_rel_output(dest))
         except OSError as exc:
             errors.append({"path": rel, "error": str(exc)})
 
-    if index:
+    if index_dirty:
         _save_archive_index(index)
     if moved or deleted:
         _clear_file_caches()
