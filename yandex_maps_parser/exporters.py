@@ -446,9 +446,23 @@ def _records_from_csv(path: str) -> list[dict]:
 
 
 def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None = None) -> str | None:
-    """Merge per-city JSON / xlsx outputs from a run into one frontend file."""
-    json_files = [f for f in files if f.endswith(".json") and not f.startswith(("_", "."))]
+    """Merge per-city JSON / xlsx outputs from a run into one frontend file.
+
+    После этапа 2 в списке есть и raw, и processed. Для таблицы нужен именно
+    processed: иначе записи, снятые фильтрами, возвращались бы из raw.
+    """
+    def _filtered(name: str) -> bool:
+        return "_filtered" in os.path.basename(str(name)).lower()
+
+    filtered = [f for f in files
+                if _filtered(f) and str(f).lower().endswith((".json", ".xlsx", ".csv"))]
+    if filtered:
+        files = filtered
+    json_files = [f for f in files if str(f).endswith(".json") and not str(f).startswith(("_", "."))]
     merged: list[dict] = []
+    # Отличить «файлов нет» от «файл прочитан, но после фильтров пуст»:
+    # во втором случае нужно записать [], иначе останется старый результат.
+    read_any = False
 
     def _business_records(data) -> list[dict]:
         """Keep only dicts shaped like business records."""
@@ -461,6 +475,7 @@ def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None
             try:
                 with open(os.path.join(out_dir, name), encoding="utf-8") as fh:
                     data = json.load(fh)
+                read_any = True
                 merged.extend(_business_records(data))
             except Exception:
                 pass
@@ -481,8 +496,10 @@ def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None
             base = re.sub(r"_\d{8}_\d{6}$", "", base)
             return city_by_slug.get(base, "") or city_by_slug.get(base.lower(), "")
 
-        xlsx_files = [f for f in files if f.endswith(".xlsx") and not f.startswith("~")]
+        xlsx_files = [f for f in files if str(f).endswith(".xlsx") and not str(f).startswith("~")]
         for name in xlsx_files:
+            if os.path.isfile(os.path.join(out_dir, name)):
+                read_any = True
             recs = _records_from_xlsx(os.path.join(out_dir, name))
             city = _city_from_fname(name)
             for rec in recs:
@@ -490,15 +507,17 @@ def write_frontend_json(files: list[str], out_dir: str, cities: list[str] | None
                     rec["city"] = city
             merged.extend(recs)
         # CSV (например processed/csv/*_filtered.csv при «Формат результата: CSV»):
-        csv_files = [f for f in files if f.endswith(".csv") and not f.startswith(("_", "."))]
+        csv_files = [f for f in files if str(f).endswith(".csv") and not str(f).startswith(("_", "."))]
         for name in csv_files:
+            if os.path.isfile(os.path.join(out_dir, name)):
+                read_any = True
             recs = _records_from_csv(os.path.join(out_dir, name))
             city = _city_from_fname(name)
             for rec in recs:
                 if city and not rec.get("city"):
                     rec["city"] = city
             merged.extend(recs)
-    if not merged:
+    if not merged and not read_any:
         return None
     merged = _business_records(merged)
     merged = dedupe_records(merged)
