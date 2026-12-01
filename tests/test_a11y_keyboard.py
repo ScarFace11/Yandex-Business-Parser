@@ -230,6 +230,17 @@ def wait_for(tab, selector: str, timeout: float = 10.0) -> bool:
     return False
 
 
+def wait_closed(tab, box: str, timeout: float = 3.0) -> bool:
+    """Дождаться, пока окно закроется (или исчезнет из DOM)."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        report = json.loads(tab.evaluate(MODAL_REPORT % json.dumps(box)))
+        if not report["open"]:
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def wait_focus_on(tab, element_id: str, timeout: float = 5.0) -> bool:
     """Дождаться, пока фокус вернётся на элемент с указанным id.
 
@@ -430,9 +441,7 @@ def test_modal_keeps_its_name_when_content_arrives_later(browser_cdp, live_app_u
             "после подмены тела фокус улетел из окна"
         )
         tab.press("Escape")
-        assert not json.loads(
-            tab.evaluate(MODAL_REPORT % json.dumps(".logs-modal")))["open"], \
-            "Escape не закрыл окно логов"
+        assert wait_closed(tab, ".logs-modal"), "Escape не закрыл окно логов"
     finally:
         tab.close()
 
@@ -704,20 +713,22 @@ def test_modal_holds_focus_and_returns_it(browser_cdp, live_app_url, case):
                 f"(активный элемент — {report['active']})"
             )
 
-        inside = (f"(() => {{ const box = document.querySelector({json.dumps(box)});"
-                  " return !!box && box.contains(document.activeElement); })()")
+        # Окно может заменить содержимое прямо во время нажатия (логи
+        # приезжают запросом): наблюдатель возвращает фокус внутрь, но не
+        # мгновенно. Ждём его, а не читаем activeElement в тот же миг.
         for _ in range(3):
             tab.press("Tab")
-            assert tab.evaluate(inside), f"«{name}»: Tab вышел за пределы окна"
+            assert wait_focus_inside(tab, box, timeout=1.0), (
+                f"«{name}»: Tab вышел за пределы окна")
         for _ in range(2):
             tab.press("Tab", shift=True)
-            assert tab.evaluate(inside), f"«{name}»: Shift+Tab вышел за пределы окна"
+            assert wait_focus_inside(tab, box, timeout=1.0), (
+                f"«{name}»: Shift+Tab вышел за пределы окна")
 
         if not closes:
             return                       # окно-блокировка: Esc у него нет по замыслу
         tab.press("Escape")
-        closed = json.loads(tab.evaluate(MODAL_REPORT % json.dumps(box)))
-        assert not closed["open"], f"«{name}»: Escape не закрыл окно"
+        assert wait_closed(tab, box), f"«{name}»: Escape не закрыл окно"
         assert wait_focus_on(tab, "btn-run"), (
             f"«{name}»: после закрытия фокус не вернулся на кнопку, которая открыла окно"
         )
