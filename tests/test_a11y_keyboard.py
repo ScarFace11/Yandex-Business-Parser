@@ -230,6 +230,24 @@ def wait_for(tab, selector: str, timeout: float = 10.0) -> bool:
     return False
 
 
+def wait_focus_on(tab, element_id: str, timeout: float = 5.0) -> bool:
+    """Дождаться, пока фокус вернётся на элемент с указанным id.
+
+    Возврат фокуса делает наблюдатель закрытия модалки. На Windows он
+    срабатывает чуть позже самой проверки, и мгновенное чтение
+    activeElement видело ещё старый элемент — не ошибку поведения,
+    а гонку. Ждём результат, как и для фокуса внутри окна.
+    """
+    expr = ("document.activeElement && document.activeElement.id === "
+            + json.dumps(element_id))
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if tab.evaluate(expr):
+            return True
+        time.sleep(0.1)
+    return False
+
+
 def wait_focus_inside(tab, box: str, timeout: float = 5.0) -> bool:
     """Дождаться, пока фокус окажется внутри окна.
 
@@ -700,7 +718,7 @@ def test_modal_holds_focus_and_returns_it(browser_cdp, live_app_url, case):
         tab.press("Escape")
         closed = json.loads(tab.evaluate(MODAL_REPORT % json.dumps(box)))
         assert not closed["open"], f"«{name}»: Escape не закрыл окно"
-        assert tab.evaluate("document.activeElement && document.activeElement.id === 'btn-run'"), (
+        assert wait_focus_on(tab, "btn-run"), (
             f"«{name}»: после закрытия фокус не вернулся на кнопку, которая открыла окно"
         )
     finally:
