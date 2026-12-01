@@ -13,6 +13,7 @@ import time
 
 from config import APP_VERSION
 from tests._browser import new_tab
+from update_notes import releases
 
 
 def _wait(tab, expr, timeout=20.0):
@@ -89,13 +90,20 @@ def test_changelog_list_shows_summary_and_opens_full_text(browser_cdp, live_app_
         assert _wait(tab, "!!document.querySelector('#changelog-overlay .cl-entry')")
         old_rows = tab.evaluate("""(() => [...document.querySelectorAll('#changelog-overlay .cl-entry')]
             .map(r => r.querySelector('.cl-ver').textContent.trim()))()""")
-        older = [v.lstrip("v") for v in old_rows if not v.endswith(APP_VERSION)]
-        assert older, old_rows
+        # Старый формат — это заметка с `items` и без `sections`. Нельзя брать
+        # просто первую версию, отличную от текущей: 2.4 уже переведена на
+        # разделы, и проверка «пунктов» падала на собственном формате.
+        legacy = [r["version"] for r in releases()
+                  if r.get("items") and not r.get("sections")]
+        older = [v.lstrip("v") for v in old_rows
+                 if v.lstrip("v") in legacy and v.lstrip("v") != APP_VERSION]
+        assert older, f"в списке нет версии со старым форматом: {old_rows}, {legacy}"
         # Открываем напрямую: клик по списку перерисовывает окно, и второй
         # клик пришёлся бы на уже удалённую кнопку.
         tab.evaluate("openChangelogVersion('%s')" % older[0])
         assert _wait(tab, "!!document.querySelector('#changelog-overlay .cl-item-x')"),             "старые версии должны открываться пунктами"
-        assert tab.evaluate("!document.querySelector('#changelog-overlay .cl-sec')"),             "у старой версии разделов нет"
+        assert tab.evaluate("!document.querySelector('#changelog-overlay .cl-sec')"), \
+            "у старой версии разделов нет"
 
         # 3. «Назад» возвращает к списку версий.
         assert tab.click("#changelog-overlay .cl-foot .m-cancel")

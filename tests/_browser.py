@@ -174,6 +174,20 @@ class Tab:
         )
 
     # — взаимодействие —
+    def activate(self) -> None:
+        """Сделать вкладку активной и включить эмуляцию фокуса.
+
+        На CI без рабочего стола новая вкладка не всегда становится
+        фокусной: Chrome принимает вкладку за фоновую и не проводит
+        клавиатурные события через обработчики страницы. Из-за этого
+        Escape «не закрывал» окно, а Tab «выходил» за его пределы, хотя
+        локально те же действия проходили. Перед каждым вводом вкладку
+        активируем заново — это то же, что пользователь щёлкает по
+        странице; проверки остаются прежними.
+        """
+        self.call("Page.bringToFront")
+        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
+
     def press(self, key: str, times: int = 1, shift: bool = False) -> None:
         """Настоящее нажатие клавиши: фокус двигает сам браузер, не скрипт.
 
@@ -182,6 +196,7 @@ class Tab:
         """
         if key not in KEYS:
             raise KeyError(f"нет такого ключа в KEYS: {key}")
+        self.activate()
         vk, code, native = KEYS[key]
         for _ in range(times):
             base = {
@@ -244,6 +259,7 @@ class Tab:
         )
         if not box:
             return False
+        self.activate()
         x, y = box
         self.call("Input.dispatchMouseEvent", {"type": "mousePressed", "x": x, "y": y,
                                                "button": "left", "clickCount": 1})
@@ -256,13 +272,12 @@ class Tab:
              timeout: float = 60.0) -> None:
         """Перейти на страницу и дождаться не только загрузки, но и готовности узла."""
         self.call("Page.enable")
-        self.call("Emulation.setFocusEmulationEnabled", {"enabled": True})
         self.call("Page.navigate", {"url": url})
         # Делаем вкладку активной: на головном Chromium CI-раннера фоновая
         # вкладка не всегда обрабатывает нажатия Tab (Input.dispatchKeyEvent
         # уходит, но фокус не двигается — обход пуст). bringToFront ставит
         # вкладку на передний план, и клавиатура ведёт себя как у пользователя.
-        self.call("Page.bringToFront")
+        self.activate()
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             try:
@@ -276,6 +291,14 @@ class Tab:
     def close(self) -> None:
         if not self.closed:
             self.closed = True
+            # Закрываем саму вкладку, а не только WebSocket. Иначе за прогон
+            # в браузере копятся десятки живых страниц: они продолжают
+            # выполняться, а фокус ввода перескакивает между ними — отсюда
+            # «Escape не закрыл окно» и «Tab вышел за пределы окна» на CI.
+            try:
+                self.call("Page.close")
+            except Exception:               # noqa: BLE001 — вкладка уже закрыта
+                pass
             try:
                 self._ws.close()
             except Exception:               # noqa: BLE001 — закрывать нечего
