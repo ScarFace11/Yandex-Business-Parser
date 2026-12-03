@@ -8,6 +8,8 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
+from routes.json_body import json_body
+
 try:
     import paths
 except Exception:
@@ -439,7 +441,7 @@ def update_download():
         return jsonify(_platform_refusal()), 400
 
     state = _state()
-    explicit = (request.get_json(silent=True) or {}).get("url")
+    explicit = json_body().get("url")
     url = explicit or ""
     if not url:
         # NEVER fall back to the stamped `releases/latest/download/...` alias:

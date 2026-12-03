@@ -796,6 +796,7 @@ def _bridge_reader(mp_queue, reg_queue, entry):
         _offer(reg_queue, {"type": "done", "files": entry.get("files", []),
                            "count": entry.get("count", 0),
                            "stopped": stopped, "paused": was_paused,
+                           "error": entry.get("error"),
                            "resume": resume,
                            "formats": [], "skipped_cities": []})
 

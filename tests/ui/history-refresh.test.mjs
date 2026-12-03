@@ -59,4 +59,8 @@ test('завершение поиска вызывает обновление и
     'onRunDone должен обновить историю сразу');
   assert.match(done, /if \(!historyOpen\) showTab\('table'\)/,
     'открытая «История» должна остаться на экране');
+  assert.match(done, /msg\.error/, 'падение прогона должно читаться из done');
+  assert.match(done, /setStatus\(failed \? 'error'/, 'падение не должно выглядеть как «Готово»');
+  assert.match(done, /!failed && !stopped/,
+    'уведомление «поиск завершён» не шлётся при ошибке');
 });

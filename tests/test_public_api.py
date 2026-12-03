@@ -884,8 +884,11 @@ class TestBridgePersistsRunState:
         """Молча умерший процесс — это не «ничего не найдено»."""
         _, run_manager, *_ = ctx
         entry = _mk_run(run_manager, done=False)
-        self._run_bridge(monkeypatch, entry, [])            # только сентинел
+        reg_q = self._run_bridge(monkeypatch, entry, [])    # только сентинел
         assert entry["error"] and "done" in entry["error"]
+        # Ошибка обязана уйти и в SSE: иначе интерфейс покажет «Готово»
+        # с нулём результатов вместо причины падения.
+        assert reg_q.get_nowait()["error"] == entry["error"]
 
     def test_progress_messages_are_parsed(self, ctx, monkeypatch):
         _, run_manager, *_ = ctx

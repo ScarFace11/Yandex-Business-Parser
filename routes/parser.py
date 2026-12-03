@@ -4,9 +4,27 @@ import queue
 
 from flask import Blueprint, request, Response, jsonify
 
+from routes.json_body import json_body
 from run_manager import run_manager
 
 bp = Blueprint("parser", __name__)
+
+
+def _str_list(value) -> list[str]:
+    """Список непустых строк из поля запроса.
+
+    Строка — один запрос/город, а не последовательность букв: раньше
+    `queries: "кафе"` превращалось в [`к`, `а`, `ф`, `е`], и поиск шёл
+    по отдельным символам. Остальные типы (число, объект) — пустой список,
+    чтобы маршрут ответил 400, а не упал на итерации.
+    """
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [str(v).strip() for v in value if str(v).strip()]
 
 
 @bp.route("/run", methods=["POST"])
@@ -27,18 +45,23 @@ def run_parser():
             "download_url": state.get("download_url", ""),
         }), 409
 
-    params = request.get_json(force=True) or {}
+    # Тело с массивом вместо объекта — не повод для 500: json_body() отдаёт
+    # пустой словарь, и ниже срабатывает обычная проверка обязательных полей.
+    params = json_body()
 
-    queries = [q.strip() for q in params.get("queries", []) if q.strip()]
+    queries = _str_list(params.get("queries"))
     if not queries:
         return jsonify({"error": "Введите хотя бы один запрос"}), 400
-    cities = [c.strip() for c in params.get("cities", []) if c.strip()]
+    cities = _str_list(params.get("cities"))
     if not cities:
-        city = params.get("city", "").strip()
+        city = str(params.get("city") or "").strip()
         if city:
             cities = [city]
     if not cities:
         return jsonify({"error": "Введите хотя бы один город"}), 400
+    # В params уходит уже нормализованная форма: иначе строка «кафе»
+    # осталась бы строкой, и раннер перебирал бы её по буквам.
+    params["queries"] = queries
     params["cities"] = cities
 
     entry = run_manager.new_run()

@@ -144,6 +144,10 @@ function onRunDone(msg) {
   // История пишется до done: обновляем её сразу, даже если вкладка открыта.
   if (typeof refreshHistoryAfterRun === 'function') refreshHistoryAfterRun();
   const stopped = msg.stopped;
+  // Прогон мог умереть, не прислав свой done: мост добавляет ошибку в
+  // синтетическое завершение. Без этой проверки такое падение выглядело
+  // как «Готово» с нулём результатов.
+  const failed = !!msg.error;
   const skippedCities = msg.skipped_cities || [];
   _lastSkippedCities = skippedCities;
   // ⏸ Paused run: keep the dock in paused mode and keep the SSE/UI state —
@@ -154,7 +158,12 @@ function onRunDone(msg) {
     showToast('Поиск на паузе — прогресс сохранён', 'info');
     return;                                   // no resetBtn / no downloads UI churn
   }
-  setStatus(stopped ? 'stopped' : 'done', stopped ? 'Остановлено' : 'Готово');
+  setStatus(failed ? 'error' : (stopped ? 'stopped' : 'done'),
+            failed ? 'Ошибка' : (stopped ? 'Остановлено' : 'Готово'));
+  if (failed) {
+    appendLog('warn', '  [!] Поиск прерван: ' + msg.error);
+    showToast('Поиск прерван: ' + msg.error, 'error');
+  }
   document.title = 'Яндекс.Карты — Парсер бизнесов';
   resetBtn();
   hideProgress();
@@ -203,15 +212,17 @@ function onRunDone(msg) {
       // Completed with nothing found — replace the "waiting…" placeholder.
       // «Уже парсились ранее» must be told apart from «ничего не подошло»:
       // the first one is fixed by clearing the seen cache, not by filters.
-      const emptyMsg = msg.all_seen
-        ? 'Ничего нового: все организации этого города уже были спарсены ранее. '
-          + 'Файлы не создавались. Чтобы пройти город заново — вкладка «История» → «🗑 Очистить кэш».'
-        : 'Результатов не найдено. Измените запросы, города или фильтры.';
+      const emptyMsg = failed
+        ? 'Поиск прерван: ' + escapeHtml(msg.error)
+        : (msg.all_seen
+          ? 'Ничего нового: все организации этого города уже были спарсены ранее. '
+            + 'Файлы не создавались. Чтобы пройти город заново — вкладка «История» → «🗑 Очистить кэш».'
+          : 'Результатов не найдено. Измените запросы, города или фильтры.');
       document.getElementById('stats-body').innerHTML =
         `<div class="no-data">${emptyMsg}</div>`;
     }
     // Notification / sound (only on clean completion)
-    if (!stopped && typeof notifySearchComplete === 'function') {
+    if (!failed && !stopped && typeof notifySearchComplete === 'function') {
       notifySearchComplete({
         cities:  _totalCities || selectedCities.length || 0,
         found:   Array.isArray(allResults) ? allResults.length : 0,

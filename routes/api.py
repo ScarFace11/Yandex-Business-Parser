@@ -233,7 +233,7 @@ def get_reviewed():
 
 @bp.route("/reviewed", methods=["POST"])
 def set_reviewed():
-    data = request.get_json(force=True) or {}
+    data = _json_body()
     url = data.get("url", "").strip()
     state_val = bool(data.get("reviewed", False))
     if not url:
@@ -409,7 +409,7 @@ def download_zip():
 @bp.route("/save-api-keys", methods=["POST"])
 def save_api_keys():
     """Save VK_TOKEN to .env and hot-reload it."""
-    data = request.get_json(force=True) or {}
+    data = _json_body()
     return _write_env_keys({
         "VK_TOKEN": data.get("vk_token", ""),
     })
@@ -495,9 +495,14 @@ def export_filtered():
     import openpyxl
     from openpyxl.styles import Font, PatternFill, Alignment
     from yandex_maps_parser.social_normalize import normalize_record
-    data = request.get_json(force=True) or {}
+    data = _json_body()
+    raw_rows = data.get("rows", [])
+    if not isinstance(raw_rows, list):
+        return jsonify({"error": "rows must be an array"}), 400
     # Та же нормализация, что в save_csv/save_excel: выборка выгружается теми же каноническими значениями (без дублей телефонов, с рабочим wa.me и единым доменом vk.com), что и полные файлы.
-    rows = [normalize_record(r) for r in data.get("rows", [])]
+    # Не-объекты в массиве пропускаем: один мусорный элемент не должен
+    # ронять всю выгрузку.
+    rows = [normalize_record(r) for r in raw_rows if isinstance(r, dict)]
     fmt  = data.get("format", "csv")
 
     # Колонки повторяют таблицу результатов: тот же порядок, те же названия.
