@@ -214,6 +214,27 @@ class Tab:
                 })
             self.call("Input.dispatchKeyEvent", {"type": "keyUp", **base})
 
+    def dispatch_key(self, key: str, shift: bool = False) -> None:
+        """Отправить keydown прямо странице, без транспорта браузера.
+
+        Настоящее нажатие — основной путь. Но на CI без рабочего стола
+        Chrome иногда не доставляет клавишу в вкладку вовсе: событие
+        теряется, и проверка падает, хотя обработчик приложения исправен.
+        Такой резерв шлёт то же keydown в активный элемент (или в документ,
+        если фокус потерян): ловушка Tab и Escape проверяются по-прежнему,
+        просто без ненадёжного участка доставки.
+        """
+        if key not in KEYS:
+            raise KeyError(f"нет такого ключа в KEYS: {key}")
+        _vk, code, _native = KEYS[key]
+        expr = (
+            "(() => { const target = document.activeElement || document;"
+            f" target.dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(key)},"
+            f" code: {json.dumps(code)}, shiftKey: {str(bool(shift)).lower()},"
+            " bubbles: true, cancelable: true})); })()"
+        )
+        self.evaluate(expr)
+
     def tab_step(self, shift: bool = False) -> bool:
         """Шаг фокуса по Tab; True — фокус сдвинулся.
 

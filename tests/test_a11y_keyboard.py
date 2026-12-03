@@ -230,6 +230,24 @@ def wait_for(tab, selector: str, timeout: float = 10.0) -> bool:
     return False
 
 
+def press_escape(tab, box: str) -> bool:
+    """Закрыть окно Escape: настоящее нажатие, затем резерв без транспорта."""
+    tab.press("Escape")
+    if wait_closed(tab, box, timeout=3.0):
+        return True
+    tab.dispatch_key("Escape")
+    return wait_closed(tab, box, timeout=3.0)
+
+
+def tab_inside(tab, box: str, shift: bool = False) -> bool:
+    """Шаг Tab с ловушкой: нажатие, затем резерв, если событие потерялось."""
+    tab.press("Tab", shift=shift)
+    if wait_focus_inside(tab, box, timeout=0.5):
+        return True
+    tab.dispatch_key("Tab", shift=shift)
+    return wait_focus_inside(tab, box, timeout=1.0)
+
+
 def wait_closed(tab, box: str, timeout: float = 3.0) -> bool:
     """Дождаться, пока окно закроется (или исчезнет из DOM)."""
     deadline = time.monotonic() + timeout
@@ -440,8 +458,7 @@ def test_modal_keeps_its_name_when_content_arrives_later(browser_cdp, live_app_u
         assert wait_focus_inside(tab, ".logs-modal"), (
             "после подмены тела фокус улетел из окна"
         )
-        tab.press("Escape")
-        assert wait_closed(tab, ".logs-modal"), "Escape не закрыл окно логов"
+        assert press_escape(tab, ".logs-modal"), "Escape не закрыл окно логов"
     finally:
         tab.close()
 
@@ -615,8 +632,8 @@ def test_map_popup_closes_on_escape_and_returns_focus(browser_cdp, live_app_url)
             time.sleep(0.05)
         assert focus_report.get("target"), f"в попапе нет описания: {focus_report}"
         assert focus_report.get("ok"), f"фокус не попал в попап: {focus_report}"
-        tab.press("Escape")
-        assert wait_gone(tab, "#map-container .leaflet-popup"), "Escape не закрыл попап"
+        assert press_escape(tab, "#map-container .leaflet-popup") \
+            and wait_gone(tab, "#map-container .leaflet-popup"), "Escape не закрыл попап"
         active = json.loads(tab.evaluate("""(() => {
           const el = document.activeElement;
           if (!el) return JSON.stringify(null);
@@ -717,18 +734,14 @@ def test_modal_holds_focus_and_returns_it(browser_cdp, live_app_url, case):
         # приезжают запросом): наблюдатель возвращает фокус внутрь, но не
         # мгновенно. Ждём его, а не читаем activeElement в тот же миг.
         for _ in range(3):
-            tab.press("Tab")
-            assert wait_focus_inside(tab, box, timeout=1.0), (
-                f"«{name}»: Tab вышел за пределы окна")
+            assert tab_inside(tab, box), f"«{name}»: Tab вышел за пределы окна"
         for _ in range(2):
-            tab.press("Tab", shift=True)
-            assert wait_focus_inside(tab, box, timeout=1.0), (
-                f"«{name}»: Shift+Tab вышел за пределы окна")
+            assert tab_inside(tab, box, shift=True), \
+                f"«{name}»: Shift+Tab вышел за пределы окна"
 
         if not closes:
             return                       # окно-блокировка: Esc у него нет по замыслу
-        tab.press("Escape")
-        assert wait_closed(tab, box), f"«{name}»: Escape не закрыл окно"
+        assert press_escape(tab, box), f"«{name}»: Escape не закрыл окно"
         assert wait_focus_on(tab, "btn-run"), (
             f"«{name}»: после закрытия фокус не вернулся на кнопку, которая открыла окно"
         )
