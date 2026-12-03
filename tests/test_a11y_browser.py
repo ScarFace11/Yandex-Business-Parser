@@ -72,22 +72,29 @@ VIEWPORT = (1024, 800)
 
 def run_audit(cdp, url: str, state: dict) -> dict:
     """Открыть страницу в браузере, применить состояние и выполнить аудит."""
-    ws_url = cdp._create_tab()
-    assert ws_url, "не удалось создать вкладку в браузере"
     expression = f"window.__A11Y_STATE = {json.dumps(state, ensure_ascii=False)};\n{AUDIT_JS}"
-    try:
-        raw = cdp._cdp_eval_page(
-            ws_url, url, expression,
-            wait_expr="document.getElementById('setup-summary')",
-            timeout_s=90,
-            viewport=VIEWPORT,
-        )
-    finally:
-        # Вкладка живёт один аудит: без закрытия за прогон их набираются
-        # десятки, каждый держит процесс-рендерер, и проверка начинает
-        # ловить таймауты вместо находок (замер: один тест — 6 с, а в общем
-        # прогоне после восьми аудитов уже сотня секунд).
-        cdp._close_dead_tab(ws_url)
+    # Пустой ответ — не находка, а сорванная загрузка вкладки на CI. Один
+    # повтор на свежей вкладке отличает сбой браузера от настоящей ошибки
+    # аудита: если страница снова не ответит, тест упадёт с тем же текстом.
+    raw = ""
+    for _ in range(2):
+        ws_url = cdp._create_tab()
+        assert ws_url, "не удалось создать вкладку в браузере"
+        try:
+            raw = cdp._cdp_eval_page(
+                ws_url, url, expression,
+                wait_expr="document.getElementById('setup-summary')",
+                timeout_s=90,
+                viewport=VIEWPORT,
+            )
+        finally:
+            # Вкладка живёт один аудит: без закрытия за прогон их набираются
+            # десятки, каждый держит процесс-рендерер, и проверка начинает
+            # ловить таймауты вместо находок (замер: один тест — 6 с, а в общем
+            # прогоне после восьми аудитов уже сотня секунд).
+            cdp._close_dead_tab(ws_url)
+        if raw:
+            break
     assert raw, f"аудит не вернул результат (состояние {state})"
     return json.loads(raw)
 
